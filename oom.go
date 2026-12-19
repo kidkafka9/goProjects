@@ -21,9 +21,10 @@ type Terminated struct {
 	Reason   string
 }
 
+func isOOMKilled(s State) bool {
+	return s.Terminated != nil && s.Terminated.Reason == "OOMKilled"
+}
+
 func wasOOMKilled(c Container) bool {
-	if c.LastState.Terminated == nil {
-		return false
-	}
-	return c.LastState.Terminated.Reason == "OOMKilled"
+	return isOOMKilled(c.LastState) || isOOMKilled(c.State)
 }
