@@ -1,18 +1,18 @@
 package main
 
 import (
+	"encoding/json/v2"
 	"slices"
+	"strings"
 	"testing"
 )
 
 func TestWasOOMKilled(t *testing.T) {
-	container := Container{
+	container := ContainerStatus{
 		Name: "container",
-		LastState: State{
-			Terminated: &Terminated{
-				Reason: "OOMKilled",
-			},
-		},
+		LastState: ContainerState{Terminated: &ContainerStateTerminated{
+			Reason: "OOMKilled",
+		}},
 	}
 
 	if got, want := wasOOMKilled(container), true; got != want {
@@ -21,7 +21,7 @@ func TestWasOOMKilled(t *testing.T) {
 }
 
 func TestWasOOMKilledNeverTerminated(t *testing.T) {
-	container := Container{
+	container := ContainerStatus{
 		Name: "container",
 	}
 
@@ -31,24 +31,23 @@ func TestWasOOMKilledNeverTerminated(t *testing.T) {
 }
 
 func TestWasOOMKilledNotRestarted(t *testing.T) {
-	container := Container{
+	container := ContainerStatus{
 		Name: "container",
-		State: State{
-			Terminated: &Terminated{
-				Reason: "OOMKilled",
-			},
-		},
+		State: ContainerState{Terminated: &ContainerStateTerminated{
+			Reason: "OOMKilled",
+		}},
 	}
+
 	if got, want := wasOOMKilled(container), true; got != want {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
 func TestWasOOMKilledOtherReason(t *testing.T) {
-	container := Container{
+	container := ContainerStatus{
 		Name: "container",
-		LastState: State{
-			Terminated: &Terminated{
+		LastState: ContainerState{
+			Terminated: &ContainerStateTerminated{
 				Reason:   "Error",
 				ExitCode: 137,
 			},
@@ -61,19 +60,23 @@ func TestWasOOMKilledOtherReason(t *testing.T) {
 
 func TestFindOOMKills(t *testing.T) {
 	pod := Pod{
-		Name:      "pod",
-		Namespace: "test-namespace",
-		Containers: []Container{
-			{
-				Name: "container-oomkilled",
-				State: State{
-					Terminated: &Terminated{
-						Reason: "OOMKilled",
+		Metadata: ObjectMeta{
+			Name:      "pod",
+			Namespace: "test-namespace",
+		},
+		Status: PodStatus{
+			ContainerStatuses: []ContainerStatus{
+				{
+					Name: "container-oomkilled",
+					State: ContainerState{
+						Terminated: &ContainerStateTerminated{
+							Reason: "OOMKilled",
+						},
 					},
 				},
-			},
-			{
-				Name: "container-healthy",
+				{
+					Name: "container-healthy",
+				},
 			},
 		},
 	}
@@ -83,6 +86,48 @@ func TestFindOOMKills(t *testing.T) {
 			Container: "container-oomkilled",
 			Namespace: "test-namespace",
 			Pod:       "pod",
+		},
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestFindOOMKillsFromJSON(t *testing.T) {
+	podListJSON := `{
+  "items": [
+    {
+      "metadata": { "name": "worker-7d9f", "namespace": "payments" },
+      "status": {
+        "containerStatuses": [
+          {
+            "name": "worker",
+            "lastState": { "terminated": { "reason": "OOMKilled", "exitCode": 137 } }
+          }
+        ]
+      }
+    }
+  ]
+}`
+
+	list := PodList{}
+
+	err := json.UnmarshalRead(strings.NewReader(podListJSON), &list)
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if len(list.Items) != 1 {
+		t.Fatalf("got %d items, want at least 1", len(list.Items))
+	}
+
+	got := findOOMKills(list.Items[0])
+	want := []OOMKill{
+		{
+			Container: "worker",
+			Namespace: "payments",
+			Pod:       "worker-7d9f",
 		},
 	}
 
