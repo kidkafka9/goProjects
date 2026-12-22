@@ -37,9 +37,10 @@ func run() error {
 		return fmt.Errorf("list pods: %w", err)
 	}
 
-	fmt.Printf("Found %d pods:\n", len(pods.Items))
 	for _, pod := range pods.Items {
-		fmt.Printf("- [%s] %s\n", pod.Namespace, pod.Name)
+		for _, kill := range findOOMKills(pod) {
+			fmt.Printf("%s/%s %s\n", kill.Namespace, kill.Pod, kill.Container)
+		}
 	}
 	return nil
 }

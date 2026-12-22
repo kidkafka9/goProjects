@@ -2,74 +2,78 @@ package main
 
 import (
 	"encoding/json/v2"
+	"os"
 	"slices"
-	"strings"
 	"testing"
+
+	corev1 "k8s.io/api/core/v1"
 )
 
 func TestWasOOMKilled(t *testing.T) {
-	container := ContainerStatus{
+	container := corev1.ContainerStatus{
 		Name: "container",
-		LastState: ContainerState{Terminated: &ContainerStateTerminated{
-			Reason: "OOMKilled",
-		}},
+		LastTerminationState: corev1.ContainerState{
+			Terminated: &corev1.ContainerStateTerminated{
+				Reason: "OOMKilled",
+			},
+		},
 	}
 
-	if got, want := wasOOMKilled(container), true; got != want {
-		t.Errorf("got %v, want %v", got, want)
+	if got := wasOOMKilled(container); got != true {
+		t.Errorf("got %v, want %v", got, true)
 	}
 }
 
 func TestWasOOMKilledNeverTerminated(t *testing.T) {
-	container := ContainerStatus{
+	container := corev1.ContainerStatus{
 		Name: "container",
 	}
 
-	if got, want := wasOOMKilled(container), false; got != want {
-		t.Errorf("got %v, want %v", got, want)
+	if got := wasOOMKilled(container); got != false {
+		t.Errorf("got %v, want %v", got, false)
 	}
 }
 
 func TestWasOOMKilledNotRestarted(t *testing.T) {
-	container := ContainerStatus{
+	container := corev1.ContainerStatus{
 		Name: "container",
-		State: ContainerState{Terminated: &ContainerStateTerminated{
-			Reason: "OOMKilled",
-		}},
+		State: corev1.ContainerState{
+			Terminated: &corev1.ContainerStateTerminated{
+				Reason: "OOMKilled",
+			},
+		},
 	}
 
-	if got, want := wasOOMKilled(container), true; got != want {
-		t.Errorf("got %v, want %v", got, want)
+	if got := wasOOMKilled(container); got != true {
+		t.Errorf("got %v, want %v", got, true)
 	}
 }
 
 func TestWasOOMKilledOtherReason(t *testing.T) {
-	container := ContainerStatus{
+	container := corev1.ContainerStatus{
 		Name: "container",
-		LastState: ContainerState{
-			Terminated: &ContainerStateTerminated{
+		LastTerminationState: corev1.ContainerState{
+			Terminated: &corev1.ContainerStateTerminated{
 				Reason:   "Error",
 				ExitCode: 137,
 			},
 		},
 	}
-	if got, want := wasOOMKilled(container), false; got != want {
-		t.Errorf("got %v, want %v", got, want)
+	if got := wasOOMKilled(container); got != false {
+		t.Errorf("got %v, want %v", got, false)
 	}
 }
 
 func TestFindOOMKills(t *testing.T) {
-	pod := Pod{
-		Metadata: ObjectMeta{
-			Name:      "pod",
-			Namespace: "test-namespace",
-		},
-		Status: PodStatus{
-			ContainerStatuses: []ContainerStatus{
+	pod := corev1.Pod{
+		Name:      "pod",
+		Namespace: "test-namespace",
+		Status: corev1.PodStatus{
+			ContainerStatuses: []corev1.ContainerStatus{
 				{
 					Name: "container-oomkilled",
-					State: ContainerState{
-						Terminated: &ContainerStateTerminated{
+					State: corev1.ContainerState{
+						Terminated: &corev1.ContainerStateTerminated{
 							Reason: "OOMKilled",
 						},
 					},
@@ -94,43 +98,27 @@ func TestFindOOMKills(t *testing.T) {
 	}
 }
 
-func TestFindOOMKillsFromJSON(t *testing.T) {
-	podListJSON := `{
-  "items": [
-    {
-      "metadata": { "name": "worker-7d9f", "namespace": "payments" },
-      "status": {
-        "containerStatuses": [
-          {
-            "name": "worker",
-            "lastState": { "terminated": { "reason": "OOMKilled", "exitCode": 137 } }
-          }
-        ]
-      }
-    }
-  ]
-}`
-
-	list := PodList{}
-
-	err := json.UnmarshalRead(strings.NewReader(podListJSON), &list)
+func TestFindOOMKillsFromFixture(t *testing.T) {
+	f, err := os.Open("testdata/pods.json")
 	if err != nil {
-		t.Fatalf("unmarshal: %v", err)
+		t.Fatalf("open fixture: %v", err)
+	}
+	defer f.Close()
+
+	var list corev1.PodList
+	if err := json.UnmarshalRead(f, &list); err != nil {
+		t.Fatalf("decode fixture: %v", err)
 	}
 
-	if len(list.Items) != 1 {
-		t.Fatalf("got %d items, want at least 1", len(list.Items))
+	var got []OOMKill
+	for _, pod := range list.Items {
+		got = append(got, findOOMKills(pod)...)
 	}
 
-	got := findOOMKills(list.Items[0])
 	want := []OOMKill{
-		{
-			Container: "worker",
-			Namespace: "payments",
-			Pod:       "worker-7d9f",
-		},
+		{Namespace: "payments", Pod: "worker-7d9f", Container: "worker"},
+		{Namespace: "data", Pod: "batch-import-x2k4p", Container: "importer"},
 	}
-
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

@@ -1,33 +1,6 @@
 package main
 
-type Pod struct {
-	Metadata ObjectMeta `json:"metadata,omitzero"`
-	Status   PodStatus  `json:"status"`
-}
-
-type ObjectMeta struct {
-	Name      string `json:"name,omitempty"`
-	Namespace string `json:"namespace,omitempty"`
-}
-
-type PodStatus struct {
-	ContainerStatuses []ContainerStatus `json:"containerStatuses,omitempty"`
-}
-
-type ContainerStatus struct {
-	Name      string         `json:"name,omitempty"`
-	State     ContainerState `json:"state"`
-	LastState ContainerState `json:"lastState"`
-}
-
-type ContainerState struct {
-	Terminated *ContainerStateTerminated `json:"terminated,omitempty"`
-}
-
-type ContainerStateTerminated struct {
-	Reason   string `json:"reason,omitempty"`
-	ExitCode int    `json:"exitCode,omitempty"`
-}
+import corev1 "k8s.io/api/core/v1"
 
 type OOMKill struct {
 	Namespace string
@@ -35,26 +8,22 @@ type OOMKill struct {
 	Container string
 }
 
-type PodList struct {
-	Items []Pod `json:"items"`
-}
-
-func isOOMKilled(s ContainerState) bool {
+func isOOMKilled(s corev1.ContainerState) bool {
 	return s.Terminated != nil && s.Terminated.Reason == "OOMKilled"
 }
 
-func wasOOMKilled(c ContainerStatus) bool {
-	return isOOMKilled(c.LastState) || isOOMKilled(c.State)
+func wasOOMKilled(c corev1.ContainerStatus) bool {
+	return isOOMKilled(c.LastTerminationState) || isOOMKilled(c.State)
 }
 
-func findOOMKills(p Pod) []OOMKill {
+func findOOMKills(p corev1.Pod) []OOMKill {
 	var oomKills []OOMKill
 
 	for _, container := range p.Status.ContainerStatuses {
 		if wasOOMKilled(container) {
 			oomKills = append(oomKills, OOMKill{
-				Namespace: p.Metadata.Namespace,
-				Pod:       p.Metadata.Name,
+				Namespace: p.Namespace,
+				Pod:       p.Name,
 				Container: container.Name,
 			})
 		}
