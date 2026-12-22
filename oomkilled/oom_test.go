@@ -10,57 +10,78 @@ import (
 )
 
 func TestWasOOMKilled(t *testing.T) {
-	container := corev1.ContainerStatus{
-		Name: "container",
-		LastTerminationState: corev1.ContainerState{
-			Terminated: &corev1.ContainerStateTerminated{
-				Reason: "OOMKilled",
+	tests := []struct {
+		name   string
+		status corev1.ContainerStatus
+		want   bool
+	}{
+		{
+			name: "oomkilled in last state",
+			status: corev1.ContainerStatus{
+				LastTerminationState: corev1.ContainerState{
+					Terminated: &corev1.ContainerStateTerminated{
+						Reason: "OOMKilled",
+					},
+				},
 			},
+			want: true,
+		},
+		{
+			name: "running, never terminated",
+			status: corev1.ContainerStatus{
+				State: corev1.ContainerState{
+					Running: &corev1.ContainerStateRunning{},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "oomkilled in current state",
+			status: corev1.ContainerStatus{
+				State: corev1.ContainerState{
+					Terminated: &corev1.ContainerStateTerminated{
+						Reason: "OOMKilled",
+					},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "error with exit code 137",
+			status: corev1.ContainerStatus{
+				State: corev1.ContainerState{
+					Terminated: &corev1.ContainerStateTerminated{
+						Reason:   "Error",
+						ExitCode: 137,
+					},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "oomkilled last time, error now",
+			status: corev1.ContainerStatus{
+				LastTerminationState: corev1.ContainerState{
+					Terminated: &corev1.ContainerStateTerminated{
+						Reason: "OOMKilled",
+					},
+				},
+				State: corev1.ContainerState{
+					Terminated: &corev1.ContainerStateTerminated{
+						Reason:   "Error",
+						ExitCode: 137,
+					},
+				},
+			},
+			want: true,
 		},
 	}
-
-	if got := wasOOMKilled(container); got != true {
-		t.Errorf("got %v, want %v", got, true)
-	}
-}
-
-func TestWasOOMKilledNeverTerminated(t *testing.T) {
-	container := corev1.ContainerStatus{
-		Name: "container",
-	}
-
-	if got := wasOOMKilled(container); got != false {
-		t.Errorf("got %v, want %v", got, false)
-	}
-}
-
-func TestWasOOMKilledNotRestarted(t *testing.T) {
-	container := corev1.ContainerStatus{
-		Name: "container",
-		State: corev1.ContainerState{
-			Terminated: &corev1.ContainerStateTerminated{
-				Reason: "OOMKilled",
-			},
-		},
-	}
-
-	if got := wasOOMKilled(container); got != true {
-		t.Errorf("got %v, want %v", got, true)
-	}
-}
-
-func TestWasOOMKilledOtherReason(t *testing.T) {
-	container := corev1.ContainerStatus{
-		Name: "container",
-		LastTerminationState: corev1.ContainerState{
-			Terminated: &corev1.ContainerStateTerminated{
-				Reason:   "Error",
-				ExitCode: 137,
-			},
-		},
-	}
-	if got := wasOOMKilled(container); got != false {
-		t.Errorf("got %v, want %v", got, false)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := wasOOMKilled(tt.status); got != tt.want {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
