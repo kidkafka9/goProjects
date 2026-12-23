@@ -16,18 +16,25 @@ func wasOOMKilled(c corev1.ContainerStatus) bool {
 	return isOOMKilled(c.LastTerminationState) || isOOMKilled(c.State)
 }
 
-func findOOMKills(p corev1.Pod) []OOMKill {
+func findOOMKillsIn(statuses []corev1.ContainerStatus, namespace, podName string) []OOMKill {
 	var oomKills []OOMKill
 
-	for _, container := range p.Status.ContainerStatuses {
-		if wasOOMKilled(container) {
+	for _, status := range statuses {
+		if wasOOMKilled(status) {
 			oomKills = append(oomKills, OOMKill{
-				Namespace: p.Namespace,
-				Pod:       p.Name,
-				Container: container.Name,
+				Namespace: namespace,
+				Pod:       podName,
+				Container: status.Name,
 			})
 		}
 	}
 
 	return oomKills
+}
+
+func findOOMKills(p corev1.Pod) []OOMKill {
+	containerKills := findOOMKillsIn(p.Status.ContainerStatuses, p.Namespace, p.Name)
+	initKills := findOOMKillsIn(p.Status.InitContainerStatuses, p.Namespace, p.Name)
+
+	return append(containerKills, initKills...)
 }

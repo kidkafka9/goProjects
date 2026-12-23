@@ -144,3 +144,40 @@ func TestFindOOMKillsFromFixture(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestFindOOMKillsInitContainer(t *testing.T) {
+	pod := corev1.Pod{
+		Name:      "pod",
+		Namespace: "test-namespace",
+		Status: corev1.PodStatus{
+			InitContainerStatuses: []corev1.ContainerStatus{
+				{
+					Name: "container-init-oomkilled",
+					State: corev1.ContainerState{
+						Terminated: &corev1.ContainerStateTerminated{
+							Reason: "OOMKilled",
+						},
+					},
+				},
+			},
+			ContainerStatuses: []corev1.ContainerStatus{
+				{
+					Name: "container",
+					State: corev1.ContainerState{
+						Waiting: &corev1.ContainerStateWaiting{
+							Reason: "PodInitializing",
+						},
+					},
+				},
+			},
+		},
+	}
+
+	got := findOOMKills(pod)
+	want := []OOMKill{
+		{Container: "container-init-oomkilled", Pod: "pod", Namespace: "test-namespace"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %v", got, want)
+	}
+}
